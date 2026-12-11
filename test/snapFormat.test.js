@@ -37,3 +37,23 @@ describe('normalizeSnapBody', () => {
     });
   });
 });
+
+describe('exportFormations', () => {
+  it('lists formation rows with their share of overall hands', async () => {
+    const { exportFormations } = await import('../lib/snapFormat.js');
+    const body = normalizeSnapBody({
+      data: {
+        n: 4,
+        cols: {
+          metric: ['Overall', 'Formation', 'Formation', 'Line'],
+          value: ['Overall', 'CO vs BU', 'SB vs BB', 'B-B-B'],
+          hits: [100, 30, 70, 100],
+        },
+      },
+    });
+    expect(exportFormations(body)).toEqual([
+      { name: 'SB vs BB', share: 0.7 },
+      { name: 'CO vs BU', share: 0.3 },
+    ]);
+  });
+});

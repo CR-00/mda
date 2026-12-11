@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { normalizeSnapBody } from '../lib/snapFormat';
+import { normalizeSnapBody, exportFormations } from '../lib/snapFormat';
 import { isRiverLine } from '../lib/lines';
 import { uploadDataKey, isKnownSpotKey } from '../lib/uploadKey';
 import { isShortlisted } from '../lib/shortlist';
@@ -31,6 +31,15 @@ export default function UploadModal({ mode = 'simple', onClose, onSuccess }) {
       }
       const matchup = parsed.query.matchups?.[0];
       const line = parsed.query.line;
+      if (!matchup && Array.isArray(parsed.query.matchups) && parsed.query.matchups.length === 0) {
+        const formations = exportFormations(parsed);
+        const list = formations.map(f => `${f.name} ${Math.round(f.share * 100)}%`).join(', ');
+        throw new Error(
+          'This export has no matchup selected in Snap (query.matchups is empty), so it mixes '
+          + (formations.length ? `${formations.length} formations: ${list}. ` : 'every formation. ')
+          + 'Pick one matchup in Snap and export again.'
+        );
+      }
       if (!matchup) {
         throw new Error(
           `query.matchups is ${JSON.stringify(parsed.query.matchups)}. ` +
