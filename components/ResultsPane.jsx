@@ -13,9 +13,10 @@ function fmtEV(evBB, potSize, evUnit, pctFrac = null) {
   return { v: evBB, dp: 2, suffix: ' BB' };
 }
 import { MATCHUPS, fmtCount } from '../lib/data';
-import { adaptTableData, computeBoardAdjusted, applySizeSignals } from '../lib/adaptData';
+import { adaptTableData } from '../lib/adaptData';
+import { estimateStat, estimateResponse, STATS } from '../lib/estimate';
 import { getBoardTextures } from '../lib/boardTextures';
-import { inferSizeSequence, inferSizeSeqPattern, prospectiveBetStreet, matchesSizeSeq, patternLabel } from '../lib/sizing';
+import { inferSizeSequence, inferSizeSeqPattern, prospectiveBetStreet, matchesSizeSeq, patternLabel, sizeToken } from '../lib/sizing';
 
 function detectMode(line, hero, matchup) {
   const m = MATCHUPS.find(x => x.id === matchup);
@@ -73,18 +74,14 @@ export default function ResultsPane({ line, hero, matchup, filters, board, setBo
     const all = adaptTableData(raiseSpotData, 'Texture');
     if (!all || !boardTextures.length) return all;
     const matchSet = new Set(boardTextures);
-    const matchingRows = all.rows.filter(r => matchSet.has(r.label));
-    const boardOverall = computeBoardAdjusted(all.overall, matchingRows);
-    return { overall: boardOverall, rows: matchingRows };
+    return { overall: all.overall, rows: all.rows.filter(r => matchSet.has(r.label)) };
   }, [raiseSpotData, boardTextures]);
   const realTextureData = useMemo(() => {
     if (!Array.isArray(spotData)) return null;
     const all = adaptTableData(spotData, 'Texture');
     if (!all || !boardTextures.length) return all;
     const matchSet = new Set(boardTextures);
-    const matchingRows = all.rows.filter(r => matchSet.has(r.label));
-    const boardOverall = computeBoardAdjusted(all.overall, matchingRows);
-    return { overall: boardOverall, rows: matchingRows };
+    return { overall: all.overall, rows: all.rows.filter(r => matchSet.has(r.label)) };
   }, [spotData, boardTextures]);
   const realSizeSeqData = useMemo(
     () => Array.isArray(spotData) ? adaptTableData(spotData, 'Size Sequence') : null,
@@ -95,67 +92,72 @@ export default function ResultsPane({ line, hero, matchup, filters, board, setBo
     [raiseSpotData]
   );
 
-  // Plain Overall rows — the root of the sizing hierarchy (size/path deviations
-  // are measured from here, then layered onto the board-adjusted row).
-  const plainOverall = useMemo(
-    () => Array.isArray(spotData) ? adaptTableData(spotData, 'Overall')?.overall ?? null : null,
-    [spotData]
-  );
-  const raisePlainOverall = useMemo(
-    () => Array.isArray(raiseSpotData) ? adaptTableData(raiseSpotData, 'Overall')?.overall ?? null : null,
-    [raiseSpotData]
-  );
-
-  // The sizing path the user picked on the timeline (e.g. "L-L-L") and the size
-  // of the bet currently in question (last bet in the line). Both feed the
-  // "This board" weighting; only set when the relevant bet has a size picked.
-  // Committed exact sequence (for highlighting / matching a specific row), and
-  // the filter pattern — which in "bet" mode appends a wildcard for the bet
-  // being chosen, so e.g. choosing a river size after "S-M" filters to "S-M-*".
+  // The sizing path the user picked on the timeline (e.g. "L-L-L"), and the
+  // filter pattern — which in "bet" mode appends a wildcard for the bet being
+  // chosen, so e.g. choosing a river size after "S-M" filters to "S-M-*".
   const sizeSeq = useMemo(() => inferSizeSequence(line), [line]);
   const sizeSeqPattern = useMemo(
     () => inferSizeSeqPattern(line, ctx.mode === 'bet' ? prospectiveBetStreet(line) : null),
     [line, ctx.mode]
   );
   const sizeSeqDisplay = useMemo(() => patternLabel(sizeSeqPattern), [sizeSeqPattern]);
+  // Size of the bet being faced (facing mode): the last bet/raise on the line.
   const currentSize = useMemo(() => {
     const last = line.length ? line[line.length - 1] : null;
     return last && (last.action === 'bet' || last.action === 'raise') ? (last.sizing || 0) : 0;
   }, [line]);
 
-  const seqRow = useMemo(
-    () => (sizeSeq && realSizeSeqData) ? realSizeSeqData.rows.find(r => r.label === sizeSeq) ?? null : null,
-    [sizeSeq, realSizeSeqData]
-  );
-  const raiseSeqRow = useMemo(
-    () => (sizeSeq && raiseSizeSeqData) ? raiseSizeSeqData.rows.find(r => r.label === sizeSeq) ?? null : null,
-    [sizeSeq, raiseSizeSeqData]
-  );
-  // Match the picked size against a "by size" table's rows (labels like "75%").
-  const matchSize = (data) => (currentSize && data)
-    ? data.rows.find(r => Math.round(parseFloat(r.label)) === currentSize) ?? null
-    : null;
-  const sizeRow = useMemo(() => matchSize(realSizeData), [realSizeData, currentSize]);
-  const raiseSizeRow = useMemo(() => matchSize(realRaiseData), [realRaiseData, currentSize]);
+  // Bet mode: the size hero intends to bet, picked in the summary. It drives the
+  // size and path layers of the estimate. Cleared whenever the line moves on.
+  const [betSize, setBetSize] = useState(0);
+  useEffect(() => { setBetSize(0); }, [line.length, ctx.mode]);
+  const layerSize = isBet ? betSize : currentSize;
+  // Full size-sequence label for the bet in question, e.g. "S-X-L". In bet mode
+  // the trailing wildcard is filled with the intended size; any unpicked
+  // earlier size leaves no path to match.
+  const seqLabel = useMemo(() => {
+    if (!sizeSeqPattern) return null;
+    const toks = [...sizeSeqPattern];
+    if (isBet) {
+      const t = sizeToken(betSize);
+      if (!t) return null;
+      toks[toks.length - 1] = t;
+    }
+    return toks.every(Boolean) ? toks.join('-') : null;
+  }, [sizeSeqPattern, isBet, betSize]);
+  const betSizeOptions = useMemo(() => {
+    if (!isBet || !Array.isArray(spotData)) return [];
+    return spotData
+      .filter(r => r.metric === sizeMetric && /^\d+%/.test((r.value ?? '').trim()) && (r.opps ?? 0) >= 20)
+      .map(r => ({ size: Math.round(parseFloat(r.value)), n: r.opps }))
+      .sort((x, y) => x.size - y.size);
+  }, [isBet, spotData, sizeMetric]);
 
-  // "This board" summary rows, layered toward the picked sizing — exact bet size
-  // first (large sample, fine granularity), then the full path (its residual
-  // beyond that size). Standalone tables keep the pure board view; only the
-  // summary's board column folds sizing in.
-  const boardSummary = useMemo(
-    () => applySizeSignals(realTextureData?.overall, plainOverall, [
-      sizeRow && { kind: 'size', label: `${currentSize}%`, row: sizeRow, sample: sizeRow.sample },
-      seqRow && { kind: 'path', label: sizeSeq, row: seqRow, sample: seqRow.sample },
-    ]),
-    [realTextureData, plainOverall, sizeRow, seqRow, currentSize, sizeSeq]
-  );
-  const boardSummaryRaise = useMemo(
-    () => applySizeSignals(realRaiseTextureData?.overall, raisePlainOverall, [
-      raiseSizeRow && { kind: 'size', label: `${currentSize}%`, row: raiseSizeRow, sample: raiseSizeRow.sample },
-      raiseSeqRow && { kind: 'path', label: sizeSeq, row: raiseSeqRow, sample: raiseSeqRow.sample },
-    ]),
-    [realRaiseTextureData, raisePlainOverall, raiseSizeRow, raiseSeqRow, currentSize, sizeSeq]
-  );
+  // Node estimates (lib/estimate): Average is the Overall row with its standard
+  // error; the board column layers this board's textures and the size/path in
+  // play onto it, each shrunk by its own sample.
+  const summary = useMemo(() => {
+    if (!Array.isArray(spotData)) return null;
+    const raiseMetric = ctx.street.charAt(0).toUpperCase() + ctx.street.slice(1) + ' Bet Size';
+    const build = (layers) => {
+      const main = { rows: spotData, sizeMetric, ...layers };
+      const raiseArgs = { rows: raiseSpotData, sizeMetric: raiseMetric, ...layers, size: layers.size ? currentSize : 0 };
+      return {
+        response: estimateResponse(main),
+        evs: isBet
+          ? [{ label: 'Bluff EV', est: estimateStat({ ...main, spec: STATS.bluffEV }), potSize: realSizeData?.overall?.potSize }]
+          : [
+              { label: 'Call EV', est: estimateStat({ ...main, spec: STATS.callEV }), potSize: realSizeData?.overall?.potSize },
+              { label: 'Bluff EV', est: Array.isArray(raiseSpotData) ? estimateStat({ ...raiseArgs, spec: STATS.bluffEV }) : null, potSize: realRaiseData?.overall?.potSize },
+            ],
+      };
+    };
+    const average = build({});
+    const layers = { textures: boardTextures, size: layerSize, seqLabel };
+    const board = build(layers);
+    const anyLayer = boardTextures.length > 0 || (layerSize > 0) || !!seqLabel;
+    return { average, board: anyLayer ? board : null };
+  }, [spotData, raiseSpotData, isBet, sizeMetric, ctx.street, boardTextures, layerSize, seqLabel, currentSize, realSizeData, realRaiseData]);
 
   if (spotData === null) {
     return (
@@ -207,7 +209,7 @@ export default function ResultsPane({ line, hero, matchup, filters, board, setBo
         </div>
       </div>
 
-      <TableTabs mode={ctx.mode} street={betStreet} facingAction={ctx.facingAction} sizeData={realSizeData} textureData={realTextureData} raiseData={realRaiseData} raiseTextureData={realRaiseTextureData} bluffRaiseData={realBluffRaiseData} sizeSeqData={realSizeSeqData} boardSummary={boardSummary} boardSummaryRaise={boardSummaryRaise} sizeSeq={sizeSeq} sizeSeqPattern={sizeSeqPattern} currentSize={currentSize} />
+      <TableTabs mode={ctx.mode} street={betStreet} facingAction={ctx.facingAction} sizeData={realSizeData} textureData={realTextureData} raiseData={realRaiseData} raiseTextureData={realRaiseTextureData} bluffRaiseData={realBluffRaiseData} sizeSeqData={realSizeSeqData} summary={summary} hasBoard={boardTextures.length > 0} layerSize={layerSize} seqLabel={seqLabel} betSize={betSize} setBetSize={setBetSize} betSizeOptions={betSizeOptions} sizeSeq={sizeSeq} sizeSeqPattern={sizeSeqPattern} currentSize={currentSize} />
     </div>
     </EVUnitCtx.Provider>
   );
@@ -215,102 +217,111 @@ export default function ResultsPane({ line, hero, matchup, filters, board, setBo
 
 // ─── Table tabs ──────────────────────────────────────────────────────────────
 
-function SizeSignalsTip({ signals }) {
+const PART_LABEL = { texture: (p) => `${p.label} textures`, size: (p) => `Bet ${p.label}`, path: (p) => `Path ${p.label}` };
+
+function fmtSigned(v, dp = 1) { return (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(dp); }
+
+// How the board column's EV was built: Average, then each layer's shrunk move.
+function EstimateTip({ est }) {
   return (
     <div className="tt-content">
-      {signals.map((s, i) => (
+      <div className="tt-kv"><span>Average</span><span>{fmtSigned(est.base * 100)}% ±{(1.96 * est.baseSe * 100).toFixed(1)}</span></div>
+      {est.parts.map((p, i) => (
         <div className="tt-kv" key={i}>
-          <span>{s.kind === 'path' ? `Path ${s.label}` : `Bet ${s.label}`}</span>
-          <span>{fmtCount(s.sample)} · {Math.round(s.w * 100)}%</span>
+          <span>{PART_LABEL[p.kind](p)}</span>
+          <span>{fmtSigned(p.dev * 100)}</span>
         </div>
       ))}
       <div className="tt-sep" />
-      <div className="tt-note">Sizing is layered onto the board read: the exact bet size first, then the full path adds only what it shows beyond that size. Each layer is weighted n ÷ (n + 500), so bigger samples count more.</div>
+      <div className="tt-kv"><span>Estimate</span><span>{fmtSigned(est.value * 100)}% ±{(1.96 * est.se * 100).toFixed(1)}</span></div>
+      <div className="tt-note">Each layer moves the estimate by its difference from the level above, shrunk by its own sample: big, consistent rows count almost fully, small noisy ones barely. ± is a 95% interval.</div>
     </div>
   );
 }
 
-function SpotSummary({ mode, facingAction, sizeData, textureData, raiseData, raiseTextureData, boardSummary, boardSummaryRaise, sizeSeq }) {
-  const avg = sizeData?.overall;
-  const board = boardSummary?.row ?? textureData?.overall;
-  const boardRaise = boardSummaryRaise?.row ?? raiseTextureData?.overall;
-  const seqWeight = boardSummary?.weight ?? 0;
+// Profitable / Losing only when the 95% interval clears zero.
+function verdict(est) {
+  if (!est || est.se == null) return null;
+  if (est.lo > 0) return { cls: 'pos', text: 'Profitable' };
+  if (est.hi < 0) return { cls: 'neg', text: 'Losing' };
+  return { cls: 'unclear', text: 'Unclear' };
+}
+
+function EVStat({ label, est, potSize, tip }) {
   const evUnit = useContext(EVUnitCtx);
-  if (!avg) return null;
+  if (!est) return null;
+  const inBB = evUnit !== 'pct' && potSize > 0;
+  const scale = inBB ? potSize : 100;
+  const dp = inBB ? 2 : 1;
+  const suffix = inBB ? ' BB' : '%';
+  const v = verdict(est);
+  const body = (
+    <div className="ss-stat ss-stat-ev">
+      <span className="ss-stat-label">{label}{v && <> <span className={'ss-verdict ' + v.cls}>{v.text}</span></>}</span>
+      <span className={'ss-stat-val ' + (est.value >= 0 ? 'pos' : 'neg')}>
+        {fmtSigned(est.value * scale, dp)}{suffix}
+        {est.se != null && <span className="ss-ci">±{(1.96 * est.se * scale).toFixed(dp)}</span>}
+      </span>
+    </div>
+  );
+  return tip && est.se != null ? <Tooltip tip={<EstimateTip est={est} />}>{body}</Tooltip> : body;
+}
 
-  // EV stats per column. In bet mode the spot's own row holds the bluff(-bet) EV.
-  // When facing a bet, "Bluff EV" is the bluff-RAISE EV, which lives in the raise
-  // data (same source as the "Bluff EV vs size" table) — not the facing node — so
-  // the two figures agree. Call EV stays on the facing node.
-  const evStats = mode === "bet"
-    ? [{ label: "Bluff EV", from: "row", key: "bluffEV" }]
-    : [
-        { label: "Call EV", from: "row", key: "callEV" },
-        { label: "Bluff EV", from: "raise", key: "bluffEV" },
-      ];
-
+function SpotSummary({ mode, facingAction, summary, hasBoard, layerSize, seqLabel, betSize, setBetSize, betSizeOptions }) {
+  if (!summary?.average?.response) return null;
   const actionLabel = mode === "bet" ? "bet" : (facingAction ?? "bet");
-  const seqActive = !!(sizeSeq && seqWeight > 0);
+  const sizing = seqLabel ?? (layerSize ? `${layerSize}%` : null);
+  const boardLabel = hasBoard
+    ? `This board${sizing ? ' · ' + sizing : ''} vs ${actionLabel}`
+    : `${sizing} vs ${actionLabel}`;
   const cols = [
-    { label: "Average vs " + actionLabel, row: avg, raise: raiseData?.overall },
-    ...(board ? [{
-      label: seqActive ? `This board · ${sizeSeq} vs ${actionLabel}` : `This board vs ${actionLabel}`,
-      row: board,
-      raise: boardRaise,
-      weight: seqActive ? seqWeight : 0,
-      signals: boardSummary?.signals,
-    }] : []),
+    { key: 'avg', label: "Average vs " + actionLabel, data: summary.average, tip: false },
+    ...(summary.board?.response ? [{ key: 'board', label: boardLabel, data: summary.board, tip: true }] : []),
   ];
 
   return (
-    <div className="spot-summary">
-      {cols.map(({ label, row, raise, weight, signals }) => (
-        <div key={label} className="ss-col">
-          <div className="ss-col-label">
-            {label}
-            {weight > 0 && signals?.length > 0 && (
-              <Tooltip tip={<SizeSignalsTip signals={signals} />}>
-                <span className="ss-seq-weight">{Math.round(weight * 100)}%</span>
-              </Tooltip>
-            )}
-          </div>
-          <div className="ss-stats">
-            <div className="ss-stat">
-              <span className="ss-stat-label">Fold</span>
-              <span className="ss-stat-val">{(row.next.bf * 100).toFixed(0)}%</span>
-            </div>
-            <div className="ss-stat">
-              <span className="ss-stat-label">Call</span>
-              <span className="ss-stat-val">{(row.next.bc * 100).toFixed(0)}%</span>
-            </div>
-            {row.next.br > 0.01 && (
-              <div className="ss-stat">
-                <span className="ss-stat-label">Raise</span>
-                <span className="ss-stat-val">{(row.next.br * 100).toFixed(0)}%</span>
-              </div>
-            )}
-            {evStats.map(({ label: evLabel, from, key }) => {
-              const src = from === "raise" ? raise : row;
-              const raw = src?.[key];
-              if (raw == null || Number.isNaN(raw)) return null;
-              const { v, dp, suffix } = fmtEV(raw, src.potSize, evUnit, key === 'bluffEV' ? src.bluffEVPct : null);
-              return (
-                <div key={evLabel} className="ss-stat ss-stat-ev">
-                  <span className="ss-stat-label">{evLabel}</span>
-                  <span className={"ss-stat-val " + (v >= 0 ? "pos" : "neg")}>
-                    {v >= 0 ? "+" : "−"}{Math.abs(v).toFixed(dp)}{suffix}
-                  </span>
+    <div className="spot-summary-wrap">
+      {mode === "bet" && betSizeOptions.length > 0 && (
+        <label className="ss-betsize" htmlFor="ss-betsize-select">
+          <span>Your bet size</span>
+          <select id="ss-betsize-select" value={betSize} onChange={(e) => setBetSize(Number(e.target.value))}>
+            <option value={0}>Any size</option>
+            {betSizeOptions.map(o => <option key={o.size} value={o.size}>{o.size}% · {fmtCount(o.n)}</option>)}
+          </select>
+        </label>
+      )}
+      <div className="spot-summary">
+        {cols.map(({ key, label, data, tip }) => {
+          const r = data.response;
+          return (
+            <div key={key} className="ss-col">
+              <div className="ss-col-label">{label}</div>
+              <div className="ss-stats">
+                <div className="ss-stat">
+                  <span className="ss-stat-label">Fold</span>
+                  <span className="ss-stat-val">{(r.fold.value * 100).toFixed(0)}%</span>
                 </div>
-              );
-            })}
-          </div>
-        </div>
-      ))}
+                <div className="ss-stat">
+                  <span className="ss-stat-label">Call</span>
+                  <span className="ss-stat-val">{(r.call.value * 100).toFixed(0)}%</span>
+                </div>
+                {r.raise && r.raise.value > 0.01 && (
+                  <div className="ss-stat">
+                    <span className="ss-stat-label">Raise</span>
+                    <span className="ss-stat-val">{(r.raise.value * 100).toFixed(0)}%</span>
+                  </div>
+                )}
+                {data.evs.map(ev => <EVStat key={ev.label} label={ev.label} est={ev.est} potSize={ev.potSize} tip={tip} />)}
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
-function TableTabs({ mode, street, facingAction, sizeData, textureData, raiseData, raiseTextureData, bluffRaiseData, sizeSeqData, boardSummary, boardSummaryRaise, sizeSeq, sizeSeqPattern, currentSize }) {
+function TableTabs({ mode, street, facingAction, sizeData, textureData, raiseData, raiseTextureData, bluffRaiseData, sizeSeqData, summary, hasBoard, layerSize, seqLabel, betSize, setBetSize, betSizeOptions, sizeSeq, sizeSeqPattern, currentSize }) {
   const [tab, setTab] = useState("size");
   const isFacing = mode === "facing";
   // The bluff-raise tabs are always relevant when facing a bet (you can raise),
@@ -331,7 +342,7 @@ function TableTabs({ mode, street, facingAction, sizeData, textureData, raiseDat
 
   return (
     <div className="table-tabs">
-      <SpotSummary mode={mode} facingAction={facingAction} sizeData={sizeData} textureData={textureData} raiseData={raiseData} raiseTextureData={raiseTextureData} boardSummary={boardSummary} boardSummaryRaise={boardSummaryRaise} sizeSeq={sizeSeq} />
+      <SpotSummary mode={mode} facingAction={facingAction} summary={summary} hasBoard={hasBoard} layerSize={layerSize} seqLabel={seqLabel} betSize={betSize} setBetSize={setBetSize} betSizeOptions={betSizeOptions} />
       <div className="ttabs-bar">
         {ttab("size", isFacing ? "Call EV by size" : "By size")}
         {ttab("texture", isFacing ? "Call EV by texture" : "By texture")}

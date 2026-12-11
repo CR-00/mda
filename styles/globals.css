@@ -1901,6 +1901,43 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 }
 .ss-stat-val.pos { color: var(--pos); }
 .ss-stat-val.neg { color: var(--neg); }
+.ss-ci {
+  margin-left: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-2);
+  letter-spacing: 0;
+}
+.ss-verdict {
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.ss-verdict.pos { color: var(--pos); background: color-mix(in srgb, var(--pos) 14%, transparent); }
+.ss-verdict.neg { color: var(--neg); background: color-mix(in srgb, var(--neg) 14%, transparent); }
+.ss-verdict.unclear { color: var(--ink-2); background: color-mix(in srgb, var(--ink-2) 14%, transparent); }
+.spot-summary-wrap { display: flex; flex-direction: column; gap: 8px; }
+.ss-betsize {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--ink-2);
+}
+.ss-betsize select {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-0);
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 6px;
+}
 
 /* ─── Table tabs ──────────────────────────────────────────── */
 .table-tabs { display: flex; flex-direction: column; gap: 0; }
