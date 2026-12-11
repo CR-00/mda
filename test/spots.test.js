@@ -12,7 +12,7 @@ describe('spot lists', () => {
   });
   it('simple keys match the existing stored data keys', () => {
     expect(SIMPLE_SPOTS.filter(s => s.pot !== '4bp').map(s => s.keyBase)).toEqual([
-      'BB_vs_LP_srp', 'BB_vs_EP_srp', 'Blinds_vs_LP_3bp', 'Blinds_vs_EP_3bp',
+      'BB_vs_LP_srp', 'BB_vs_EP_srp', 'SB_vs_LP_srp', 'SB_vs_EP_srp', 'Blinds_vs_LP_3bp', 'Blinds_vs_EP_3bp',
       'LP_vs_LP_3bp', 'EP_vs_LP_3bp', 'SB_vs_BB_srp', 'SB_vs_BB_3bp',
     ]);
   });
@@ -64,7 +64,9 @@ describe('uploadDataKey in advanced mode', () => {
   it('isKnownSpotKey accepts only keys with a spot', () => {
     expect(isKnownSpotKey('BB_vs_BTN_srp_reg_ip')).toBe(true);
     expect(isKnownSpotKey('BB_vs_LP_srp_fish_oop')).toBe(true);
-    expect(isKnownSpotKey('SB_vs_BTN_srp_reg_ip')).toBe(false);
+    expect(isKnownSpotKey('SB_vs_BTN_srp_fish_ip')).toBe(true);
+    expect(isKnownSpotKey('SB_vs_LP_srp_fish_oop')).toBe(true);
+    expect(isKnownSpotKey('CO_vs_HJ_srp_reg_ip')).toBe(false);
     expect(isKnownSpotKey('junk')).toBe(false);
   });
 });

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { ALL_LINES, ALL_LINES_FLAT } from '../lib/lines.js';
 
 const VALID_SEGMENTS = new Set(['B','X','C','R','F','BF','BC','BR','XF','XC','XR','XRC','RC','XRF','RF','BRC','XRR']);
-const TOTAL_EXPECTED = 207;
+const TOTAL_EXPECTED = 208;
 
 describe('ALL_LINES structure', () => {
   it('has flop, turn, and river keys', () => {
