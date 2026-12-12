@@ -12,7 +12,7 @@ describe('spot lists', () => {
   });
   it('simple keys match the existing stored data keys', () => {
     expect(SIMPLE_SPOTS.filter(s => s.pot !== '4bp').map(s => s.keyBase)).toEqual([
-      'BB_vs_LP_srp', 'BB_vs_EP_srp', 'SB_vs_LP_srp', 'SB_vs_EP_srp', 'Blinds_vs_LP_3bp', 'Blinds_vs_EP_3bp',
+      'BB_vs_LP_srp', 'BB_vs_EP_srp', 'SB_vs_LP_srp', 'SB_vs_EP_srp', 'LP_vs_LP_srp', 'EP_vs_LP_srp', 'Blinds_vs_LP_3bp', 'Blinds_vs_EP_3bp',
       'LP_vs_LP_3bp', 'EP_vs_LP_3bp', 'SB_vs_BB_srp', 'SB_vs_BB_3bp',
     ]);
   });
@@ -34,6 +34,10 @@ describe('isOopPfr', () => {
     expect(isOopPfr('BB', 'SB', 'srp')).toBe(true);
     expect(isOopPfr('LP', 'Blinds', '3bp')).toBe(true);
     expect(isOopPfr('LP', 'BB', 'srp')).toBe(false);
+    expect(isOopPfr('BTN', 'CO', 'srp')).toBe(true);
+    expect(isOopPfr('LP', 'EP', 'srp')).toBe(true);
+    expect(isOopPfr('LP', 'SB', 'srp')).toBe(false);
+    expect(isOopPfrBase('LP_vs_LP_srp')).toBe(true);
     expect(isOopPfr('BTN', 'CO', '3bp')).toBe(false);
     expect(isOopPfr('BB', 'SB', '3bp')).toBe(false);
   });
