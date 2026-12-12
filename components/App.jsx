@@ -10,6 +10,7 @@ import { useSettings } from '../lib/useSettings';
 import { MATCHUPS, FILTERS } from '../lib/data';
 import { deriveQueryLine, matchupToKey, betResponseFoldLine } from '../lib/spotMatch';
 import { findSpot, spotsForMode, spotDataKey, isOopPfr } from '../lib/spots';
+import { riverSpotsForPlayer } from '../lib/riverSpots';
 import { SHOW_FISH } from '../lib/flags';
 
 const DEFAULT_BOARD = [null, null, null, null, null];
@@ -121,6 +122,10 @@ export default function App() {
     ? spotDataKey(spot, playerType, persp)
     : matchupToKey(oopPos, ipPos, potType, playerType, persp);
   const matchupKey = keyFor(perspective);
+  const riverSpots = useMemo(() => ({
+    ip: riverSpotsForPlayer(keyFor('ip'), false),
+    oop: riverSpotsForPlayer(keyFor('oop'), true),
+  }), [keyFor('ip'), keyFor('oop')]);
   const lastNonMarkerAction = nonMarkerLine.length > 0 ? nonMarkerLine[nonMarkerLine.length - 1].action : null;
   const lastNonMarkerActor = nonMarkerLine.length > 0 ? nonMarkerLine[nonMarkerLine.length - 1].actor : null;
   const isFacing = lastNonMarkerAction === "bet" || lastNonMarkerAction === "raise";
@@ -328,6 +333,7 @@ export default function App() {
               clearBoardOnReset={settings.clearBoardOnReset}
               chips={chips} setChips={setChips}
               sizes={sizes} setSizes={setSizes}
+              riverSpots={riverSpots}
             />
           </section>
 

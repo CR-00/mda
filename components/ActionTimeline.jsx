@@ -59,7 +59,7 @@ function annotatePath(chips, ipPos, oopPos) {
 }
 
 
-const ActionTimeline = forwardRef(function ActionTimeline({ line, setLine, matchup, hero, board, setBoard, clearBoardOnReset, chips, setChips, sizes, setSizes }, ref) {
+const ActionTimeline = forwardRef(function ActionTimeline({ line, setLine, matchup, hero, board, setBoard, clearBoardOnReset, chips, setChips, sizes, setSizes, riverSpots = null }, ref) {
   const m = MATCHUPS.find(x => x.id === matchup);
   const ipPos = m.ip, oopPos = m.oop;
 
@@ -119,6 +119,17 @@ const ActionTimeline = forwardRef(function ActionTimeline({ line, setLine, match
   const handleAltPick = (idx, newCh) => setChips([...chips.slice(0, idx), newCh]);
   const reset = () => setChips([]);
 
+  // River-spot shortcuts: one row per player, each chip a line they took to a
+  // river decision. Clicking fills the tree up to that decision.
+  const chipsId = chips.join('');
+  const spotRows = riverSpots
+    ? [{ pos: oopPos, spots: riverSpots.oop }, { pos: ipPos, spots: riverSpots.ip }].filter(r => r.spots.length)
+    : [];
+  const pickRiverSpot = (spot) => {
+    setSizes({});
+    setChips([...spot.chips]);
+  };
+
   return (
     <div className="timeline">
       <div className="tree-scroll">
@@ -166,6 +177,26 @@ const ActionTimeline = forwardRef(function ActionTimeline({ line, setLine, match
           )}
         </div>
       </div>
+      {spotRows.length > 0 && (
+        <div className="river-spots">
+          <div className="river-spots-title">River spots</div>
+          {spotRows.map(r => (
+            <div key={r.pos} className="river-spot-row">
+              <div className="river-spot-group">{r.pos}</div>
+              <div className="river-spot-chips">
+                {r.spots.map(sp => (
+                  <button
+                    key={sp.id}
+                    className={"river-spot-chip" + (sp.id === chipsId ? " active" : "")}
+                    onClick={() => pickRiverSpot(sp)}
+                    title={`${r.pos} river decision after ${sp.label}`}
+                  >{sp.label}</button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 });
