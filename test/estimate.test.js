@@ -70,6 +70,40 @@ describe('estimateStat', () => {
     expect(path.value).toBeGreaterThan(at75.value);
   });
 
+  it('keeps most of a clear outlier even when the rest of its family is ordinary', () => {
+    // Many rows at Overall, one 300-hand row ~3 SE above it (SE = 1/√300 ≈ 0.058).
+    const family = Array.from({ length: 20 }, (_, i) => bluffRow('Texture', `River t${i}`, 0.15, 2000));
+    family.push(bluffRow('Texture', 'River Overcard (not Ace)', 0.32, 300));
+    const e = estimateStat({ rows: [overall(), ...family], spec, textures: ['River Overcard (not Ace)'] });
+    expect(familyTau2(family, spec)).toBe(0);                 // measured spread collapses…
+    expect(e.value - 0.15).toBeGreaterThan(0.7 * 0.17);      // …but ≥70% of the +17% survives
+  });
+
+  it('does not trust a tiny row whose few hands landed the same', () => {
+    const tiny = { ...bluffRow('Texture', 'Flop Ace Paired', 1.0, 2), ciBluffEvSumSqPct: 2 }; // zero variance
+    const family = [
+      bluffRow('Texture', 'Flop A high', 0.10, 3000),
+      bluffRow('Texture', 'Flop K high', 0.20, 3000),
+      tiny,
+    ];
+    const e = estimateStat({ rows: [overall(), ...family], spec, textures: ['Flop Ace Paired'] });
+    expect(Math.abs(e.value - 0.15)).toBeLessThan(0.05);
+  });
+
+  it('lets the narrowest matched row lead over a broad one it sits inside', () => {
+    const family = [
+      bluffRow('Texture', 'River unpaired', 0.20, 4000),         // 40% of hands, +5%
+      bluffRow('Texture', 'River Overcard (not Ace)', 0.35, 1000), // 10% of hands, +20%
+      bluffRow('Texture', 'River Pairs', 0.10, 3000),
+    ];
+    const e = estimateStat({ rows: [overall()], spec, textures: [] });
+    const both = estimateStat({ rows: [overall(), ...family], spec, textures: ['River unpaired', 'River Overcard (not Ace)'] });
+    const river = both.parts[0];
+    const narrow = river.rows.find(r => r.label.startsWith('River Overcard'));
+    expect(narrow.weight).toBeGreaterThan(0.6);
+    expect(both.value - e.value).toBeGreaterThan(0.12);
+  });
+
   it('widens the interval as layers add uncertainty', () => {
     const family = [
       bluffRow('Texture', 'Flop A high', -0.10, 500),

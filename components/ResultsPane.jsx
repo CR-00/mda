@@ -234,7 +234,7 @@ function EstimateTip({ est }) {
       ))}
       <div className="tt-sep" />
       <div className="tt-kv"><span>Estimate</span><span>{fmtSigned(est.value * 100)}% ±{(1.96 * est.se * 100).toFixed(1)}</span></div>
-      <div className="tt-note">Each layer moves the estimate by its difference from the level above, shrunk by its own sample: big, consistent rows count almost fully, small noisy ones barely. ± is a 95% interval.</div>
+      <div className="tt-note">Each layer moves the estimate by its difference from the level above, shrunk by its own sample: big, consistent rows count almost fully, small noisy ones barely, and a clear outlier keeps most of its difference. The narrowest matching texture leads. ± is a 95% interval.</div>
     </div>
   );
 }
