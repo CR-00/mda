@@ -2773,6 +2773,7 @@ th.sortable.sorted { color: var(--ink-0); }
   position: fixed;
   z-index: 9999;
   min-width: 210px;
+  max-width: min(320px, calc(100vw - 16px));
   background: var(--bg-3);
   border: 1px solid var(--line-2);
   border-radius: 8px;
@@ -2816,6 +2817,7 @@ th.sortable.sorted { color: var(--ink-0); }
 }
 
 .tt-note {
+  white-space: normal;
   font-size: 10px;
   line-height: 1.4;
   color: var(--ink-3);
